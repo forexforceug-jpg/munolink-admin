@@ -2,16 +2,21 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   FiBarChart2,
+  FiBriefcase,
   FiCheckCircle,
+  FiClipboard,
   FiCreditCard,
+  FiDollarSign,
   FiHome,
   FiLogOut,
+  FiMapPin,
   FiPackage,
   FiSettings,
   FiShield,
   FiShoppingBag,
   FiStar,
   FiTool,
+  FiTrendingDown,
   FiUsers,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
@@ -39,6 +44,18 @@ const groups = [
       { icon: FiCreditCard, label: 'Transactions', path: '/transactions', permission: 'transactions' },
       { icon: FiStar, label: 'Reviews', path: '/reviews', permission: 'reviews' },
       { icon: FiBarChart2, label: 'Reports', path: '/reports', permission: 'reports' },
+    ],
+  },
+  {
+    label: 'Company Ops',
+    items: [
+      { icon: FiBriefcase, label: 'Overview', path: '/operations', permission: 'operations' },
+      { icon: FiUsers, label: 'Partners', path: '/operations/partners', permission: 'operations' },
+      { icon: FiDollarSign, label: 'Staff payments', path: '/operations/staff-payments', permission: 'operations' },
+      { icon: FiTrendingDown, label: 'Expenses', path: '/operations/expenses', permission: 'operations' },
+      { icon: FiPackage, label: 'Inventory', path: '/operations/inventory', permission: 'operations' },
+      { icon: FiMapPin, label: 'Property', path: '/operations/properties', permission: 'operations' },
+      { icon: FiClipboard, label: 'Daily log', path: '/operations/log', permission: 'operations' },
     ],
   },
   {

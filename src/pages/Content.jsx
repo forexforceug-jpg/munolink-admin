@@ -19,6 +19,7 @@ import {
 } from 'react-icons/fi';
 import { db } from '../lib/db';
 import { supabase } from '../lib/supabase';
+import { compressImageFile } from '../lib/imageCompression';
 import { useAuth } from '../context/AuthContext';
 import { useAppSettings } from '../context/AppSettingsContext';
 import {
@@ -42,6 +43,7 @@ import {
   Notice,
   PageHeader,
   SearchInput,
+  SkeletonTable,
   StatCard,
   TableShell,
   Td,
@@ -341,12 +343,17 @@ export default function Content() {
     if (!file) return;
     setUploading(true);
     try {
-      const extension = file.name.split('.').pop() || 'jpg';
+      const optimized = await compressImageFile(file);
+      const extension = optimized.name.split('.').pop() || 'webp';
       const folder = tab === 'posts' ? 'posts' : 'services';
       const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
       const { error } = await supabase.storage
         .from('catalog-images')
-        .upload(path, file, { cacheControl: '3600', upsert: false });
+        .upload(path, optimized, {
+          cacheControl: '31536000',
+          contentType: optimized.type,
+          upsert: false,
+        });
       if (error) throw error;
       const { data } = supabase.storage.from('catalog-images').getPublicUrl(path);
       if (data?.publicUrl) {
@@ -578,9 +585,7 @@ export default function Content() {
       </Toolbar>
 
       {loading ? (
-        <div style={{ ...cardStyle, padding: 40, textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>
-          Loading content…
-        </div>
+        <SkeletonTable rows={7} columns={7} />
       ) : paged.length === 0 ? (
         <div style={cardStyle}>
           <EmptyState

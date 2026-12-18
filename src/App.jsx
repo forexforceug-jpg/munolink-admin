@@ -15,6 +15,13 @@ import Settings from './pages/Settings';
 import Staff from './pages/Staff';
 import OpportunityEngine from './pages/OpportunityEngine';
 import Verification from './pages/Verification';
+import Operations from './pages/Operations';
+import Partners from './pages/Partners';
+import StaffPayments from './pages/StaffPayments';
+import Expenses from './pages/Expenses';
+import Inventory from './pages/Inventory';
+import Properties from './pages/Properties';
+import OpsLog from './pages/OpsLog';
 import {
   badgeStyle,
   colors,
@@ -22,33 +29,40 @@ import {
   primaryButton,
   radii,
 } from './lib/theme';
+import { Skeleton, SkeletonCards, SkeletonTable } from './components/ui';
 
-function LoadingScreen({ label = 'Loading workspace…' }) {
+function LoadingScreen() {
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        height: '100vh',
-        gap: 12,
-        background: colors.bg,
-        color: colors.textMuted,
-        fontSize: 12,
-      }}
-    >
+    <div style={{ display: 'flex', minHeight: '100vh', background: colors.bg }}>
       <div
         style={{
-          width: 34,
-          height: 34,
-          borderRadius: '50%',
-          border: `2px solid ${colors.border}`,
-          borderTopColor: colors.primary,
-          animation: 'spin 0.8s linear infinite',
+          width: 264,
+          flexShrink: 0,
+          borderRight: `1px solid ${colors.border}`,
+          padding: '22px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
         }}
-      />
-      {label}
+      >
+        <Skeleton width={132} height={26} radius={8} />
+        <div style={{ height: 18 }} />
+        {Array.from({ length: 8 }).map((_, index) => (
+          <Skeleton key={index} width={index === 0 ? '82%' : '68%'} height={13} radius={7} />
+        ))}
+      </div>
+      <main style={{ flex: 1, padding: 28, display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <Skeleton width={90} height={9} />
+            <Skeleton width={260} height={30} radius={9} />
+            <Skeleton width={340} height={11} />
+          </div>
+          <Skeleton width={120} height={36} radius={10} />
+        </div>
+        <SkeletonCards count={4} />
+        <SkeletonTable rows={6} columns={5} />
+      </main>
     </div>
   );
 }
@@ -184,6 +198,13 @@ export default function App() {
           <Route path="/reports" element={<Guarded permission="reports"><Reports /></Guarded>} />
           <Route path="/settings" element={<Guarded permission="settings"><Settings /></Guarded>} />
           <Route path="/staff" element={<Guarded permission="staff"><Staff /></Guarded>} />
+          <Route path="/operations" element={<Guarded permission="operations"><Operations /></Guarded>} />
+          <Route path="/operations/partners" element={<Guarded permission="operations"><Partners /></Guarded>} />
+          <Route path="/operations/staff-payments" element={<Guarded permission="operations"><StaffPayments /></Guarded>} />
+          <Route path="/operations/expenses" element={<Guarded permission="operations"><Expenses /></Guarded>} />
+          <Route path="/operations/inventory" element={<Guarded permission="operations"><Inventory /></Guarded>} />
+          <Route path="/operations/properties" element={<Guarded permission="operations"><Properties /></Guarded>} />
+          <Route path="/operations/log" element={<Guarded permission="operations"><OpsLog /></Guarded>} />
           <Route path="/login" element={<Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
           <Route path="/OpportunityEngine" element={<Guarded permission="engine"><OpportunityEngine /></Guarded>} />

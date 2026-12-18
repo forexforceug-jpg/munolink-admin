@@ -8,6 +8,7 @@ export const ALL_PERMISSIONS = [
   { id: 'verification', label: 'Verification', group: 'Operations', description: 'Business and identity checks' },
   { id: 'engine', label: 'Opportunity Engine', group: 'Operations', description: 'Recommendation and discovery controls' },
   { id: 'reports', label: 'Reports', group: 'Operations', description: 'Platform analytics and exports' },
+  { id: 'operations', label: 'Company Ops', group: 'Operations', description: 'Partners, staff pay, expenses, stock and property' },
   { id: 'settings', label: 'Settings', group: 'System', description: 'Currency, environment and platform config' },
   { id: 'staff', label: 'Staff & access', group: 'System', description: 'Team roles and permission matrix' },
 ];
@@ -38,6 +39,7 @@ export const STAFF_ROLES = [
       'verification',
       'engine',
       'reports',
+      'operations',
     ],
   },
   {
@@ -59,7 +61,7 @@ export const STAFF_ROLES = [
     label: 'Finance',
     description: 'Monitors wallets, transactions and financial reporting.',
     tone: 'warning',
-    permissions: ['dashboard', 'transactions', 'reports', 'users'],
+    permissions: ['dashboard', 'transactions', 'reports', 'users', 'operations'],
   },
   {
     id: 'support',

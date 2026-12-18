@@ -6,6 +6,7 @@ import {
   FiCheckCircle,
   FiClock,
   FiEye,
+  FiFileText,
   FiMapPin,
   FiRefreshCw,
   FiShield,
@@ -13,14 +14,9 @@ import {
   FiUser,
   FiX,
   FiXCircle,
-  FiZap,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/db';
-import {
-  getVerificationApprovalMode,
-  saveVerificationApprovalMode,
-} from '../lib/platformSettings';
 import {
   badgeStyle,
   card,
@@ -33,13 +29,13 @@ import {
   timeAgo,
 } from '../lib/theme';
 import {
-  ConfirmDialog,
   EmptyState,
   Field,
   Modal,
   Notice,
   PageHeader,
   SearchInput,
+  SkeletonTable,
   StatCard,
   TableShell,
   Td,
@@ -67,6 +63,75 @@ const ENTITY_TYPES = {
   },
 };
 
+const VERIFICATION_LEVELS = {
+  basic: {
+    label: 'Basic · contact, ID & photo',
+    short: 'Basic',
+    tone: 'primary',
+    description:
+      'Email, phone, national ID or passport, permit and a passport photo. Required for everyone before a role is added.',
+  },
+  individual_service_provider: {
+    label: 'Individual service provider',
+    short: 'Provider',
+    tone: 'purple',
+    description:
+      'A provider confirms the service they offer and uploads qualification documents.',
+  },
+  business: {
+    label: 'Business · URSB / TIN',
+    short: 'Business',
+    tone: 'warning',
+    description:
+      'A registered business confirms its registration number and TIN certificate.',
+  },
+  institution: {
+    label: 'Institution',
+    short: 'Institution',
+    tone: 'teal',
+    description:
+      'Schools, clinics, companies and other organisations confirm their registration.',
+  },
+};
+
+function levelOf(request) {
+  const raw = [request.verification_type, request.tier, request.business_type]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  if (
+    raw.includes('institution') ||
+    raw.includes('school') ||
+    raw.includes('company') ||
+    raw.includes('organisation') ||
+    raw.includes('organization') ||
+    raw.includes('ngo') ||
+    raw.includes('clinic')
+  ) {
+    return 'institution';
+  }
+  if (
+    raw.includes('business') ||
+    raw.includes('ursb') ||
+    raw.includes('tin') ||
+    raw.includes('shop') ||
+    raw.includes('tier2')
+  ) {
+    return 'business';
+  }
+  if (
+    raw.includes('individual') ||
+    raw.includes('provider') ||
+    raw.includes('professional') ||
+    raw.includes('service') ||
+    raw.includes('credential') ||
+    raw.includes('tier3')
+  ) {
+    return 'individual_service_provider';
+  }
+  return 'basic';
+}
+
 function resolveEntityType(request, entity) {
   if (entity?.__entityType) return entity.__entityType;
   const haystack = [
@@ -86,23 +151,42 @@ function resolveEntityType(request, entity) {
   return 'shop';
 }
 
-function entityDisplayName(entity, type) {
-  if (!entity) return 'Unknown entity';
-  if (type === 'provider') {
+function entityDisplayName(entity, type, requester) {
+  if (entity) {
+    if (type === 'provider') {
+      return (
+        entity.display_name ||
+        entity.full_name ||
+        [entity.first_name, entity.last_name].filter(Boolean).join(' ') ||
+        entity.business_name ||
+        entity.email ||
+        'Individual provider'
+      );
+    }
+    const name = entity.name || entity.display_name;
+    if (name) return name;
+  }
+  if (requester) {
     return (
-      entity.display_name ||
-      entity.full_name ||
-      [entity.first_name, entity.last_name].filter(Boolean).join(' ') ||
-      entity.business_name ||
-      entity.email ||
-      'Individual provider'
+      requester.full_name ||
+      requester.display_name ||
+      requester.email ||
+      requester.phone_number ||
+      'Applicant'
     );
   }
-  return entity.name || entity.display_name || 'Unknown entity';
+  return 'Unknown entity';
 }
 
-function entityImage(entity) {
-  return entity?.logo_url || entity?.logo || entity?.profile_image || entity?.cover_image || '';
+function entityImage(entity, requester) {
+  return (
+    entity?.logo_url ||
+    entity?.logo ||
+    entity?.profile_image ||
+    entity?.cover_image ||
+    requester?.avatar_url ||
+    ''
+  );
 }
 
 function entityOwnerId(entity, request, type) {
@@ -157,6 +241,11 @@ function StatusBadge({ status }) {
   );
 }
 
+function LevelBadge({ level }) {
+  const config = VERIFICATION_LEVELS[level] || VERIFICATION_LEVELS.basic;
+  return <span style={badgeStyle(config.tone)}>{config.short}</span>;
+}
+
 export default function Verification() {
   const { user } = useAuth();
   const [requests, setRequests] = useState([]);
@@ -172,8 +261,6 @@ export default function Verification() {
   const [showDetail, setShowDetail] = useState(false);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [approvalMode, setApprovalMode] = useState('manual');
-  const [autoConfirm, setAutoConfirm] = useState(false);
 
   const adminUserId = user?.id || null;
 
@@ -183,12 +270,25 @@ export default function Verification() {
     setLoading(true);
     setError(null);
     try {
-      const requestResult = await db('verification_requests')
-        .select('*')
-        .order('submitted_at', { ascending: false });
+      const [requestResult, documentResult] = await Promise.all([
+        db('verification_requests')
+          .select('*')
+          .order('submitted_at', { ascending: false }),
+        db('business_documents')
+          .select('*')
+          .order('uploaded_at', { ascending: false })
+          .limit(1200),
+      ]);
       if (requestResult.error) throw new Error(requestResult.error.message);
 
       const rows = Array.isArray(requestResult.data) ? requestResult.data : [];
+      const documentsByBusiness = new Map();
+      for (const document of Array.isArray(documentResult.data) ? documentResult.data : []) {
+        if (!document.business_id) continue;
+        const list = documentsByBusiness.get(document.business_id) || [];
+        list.push(document);
+        documentsByBusiness.set(document.business_id, list);
+      }
       const businessIds = [...new Set(rows.map((row) => row.business_id).filter(Boolean))];
       const userIds = [
         ...new Set(
@@ -242,20 +342,25 @@ export default function Verification() {
         const reviewer = request.reviewed_by
           ? userMap.get(request.reviewed_by) || null
           : null;
+        const level = levelOf(request);
         return {
           ...request,
           entity,
           entityType: type,
+          level,
+          levelConfig: VERIFICATION_LEVELS[level],
+          documents: documentsByBusiness.get(request.business_id) || [],
           entityTable: ENTITY_TYPES[type]?.table || 'shops',
-          entityName: entityDisplayName(entity, type),
-          entityImage: entityImage(entity),
+          entityName: entityDisplayName(entity, type, requester),
+          entityImage: entityImage(entity, requester),
           entityVerified: Boolean(entity?.is_verified),
           ownerId,
           owner,
           ownerName:
             owner?.full_name ||
-            (type === 'provider' ? entityDisplayName(entity, type) : '') ||
+            (type === 'provider' ? entityDisplayName(entity, type, requester) : '') ||
             requester?.full_name ||
+            requester?.email ||
             'Unknown owner',
           ownerVerified: Boolean(owner?.kyc_verified),
           ownerPhone: entity?.phone || requester?.phone_number || '',
@@ -266,7 +371,6 @@ export default function Verification() {
       });
 
       setRequests(enriched);
-      setApprovalMode(await getVerificationApprovalMode());
     } catch (loadError) {
       setError(loadError.message || 'Could not load verification requests.');
       setRequests([]);
@@ -292,20 +396,24 @@ export default function Verification() {
     return { pending, approved, rejected, verifiedEntities, total: requests.length };
   }, [requests]);
 
-  const typeCounts = useMemo(
-    () => ({
-      shop: requests.filter((row) => row.entityType === 'shop').length,
-      provider: requests.filter((row) => row.entityType === 'provider').length,
-      institution: requests.filter((row) => row.entityType === 'institution').length,
-    }),
-    [requests]
-  );
+  const levelCounts = useMemo(() => {
+    const counts = {
+      basic: 0,
+      individual_service_provider: 0,
+      business: 0,
+      institution: 0,
+    };
+    for (const row of requests) {
+      if (counts[row.level] !== undefined) counts[row.level] += 1;
+    }
+    return counts;
+  }, [requests]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return requests.filter((row) => {
       if (statusFilter !== 'all' && row.status !== statusFilter) return false;
-      if (typeFilter !== 'all' && row.entityType !== typeFilter) return false;
+      if (typeFilter !== 'all' && row.level !== typeFilter) return false;
       if (!query) return true;
       return [row.entityName, row.ownerName, row.ownerPhone, row.entity?.category, row.location]
         .filter(Boolean)
@@ -340,6 +448,19 @@ export default function Verification() {
       if (entityResult.error) throw new Error(entityResult.error.message);
     }
 
+    if (request.business_id) {
+      const documentResult = await db('business_documents')
+        .update({
+          is_verified: true,
+          status: 'approved',
+          verified_at: now,
+          verified_by: reviewerId,
+          rejection_reason: null,
+        })
+        .eq('business_id', request.business_id);
+      if (documentResult.error) throw new Error(documentResult.error.message);
+    }
+
     const userIds = [...new Set([request.requested_by, request.ownerId].filter(Boolean))];
     if (userIds.length) {
       const userResult = await db('users')
@@ -367,40 +488,6 @@ export default function Verification() {
     } finally {
       setProcessing(false);
     }
-  };
-
-  const handleAutoApprove = async () => {
-    const pending = requests.filter((row) => row.status === 'pending');
-    if (!pending.length) {
-      setAutoConfirm(false);
-      showNotice('warning', 'There are no pending verification requests.');
-      return;
-    }
-    if (!adminUserId) {
-      setAutoConfirm(false);
-      showNotice('danger', 'Admin session not found. Refresh and try again.');
-      return;
-    }
-    setProcessing(true);
-    setAutoConfirm(false);
-    let approved = 0;
-    let failed = 0;
-    for (const request of pending) {
-      try {
-        await approveRequest(request, adminUserId);
-        approved += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-    showNotice(
-      failed ? 'warning' : 'success',
-      `${approved} request${approved === 1 ? '' : 's'} approved${
-        failed ? `; ${failed} could not be processed` : ''
-      }. Blue ticks were issued for approved owners.`
-    );
-    await loadData();
-    setProcessing(false);
   };
 
   const handleReject = async () => {
@@ -433,6 +520,19 @@ export default function Verification() {
         if (entityResult.error) throw new Error(entityResult.error.message);
       }
 
+      if (rejectTarget.business_id) {
+        const documentResult = await db('business_documents')
+          .update({
+            is_verified: false,
+            status: 'rejected',
+            verified_at: null,
+            verified_by: adminUserId,
+            rejection_reason: rejectionReason.trim(),
+          })
+          .eq('business_id', rejectTarget.business_id);
+        if (documentResult.error) throw new Error(documentResult.error.message);
+      }
+
       const userIds = [
         ...new Set([rejectTarget.requested_by, rejectTarget.ownerId].filter(Boolean)),
       ];
@@ -459,19 +559,6 @@ export default function Verification() {
     }
   };
 
-  const handleModeChange = async (mode) => {
-    setApprovalMode(mode);
-    const result = await saveVerificationApprovalMode(mode);
-    showNotice(
-      result.persisted ? 'success' : 'warning',
-      result.persisted
-        ? mode === 'automatic'
-          ? 'Automatic approval mode is on. Use Run auto-approval to process the pending queue.'
-          : 'Manual approval mode is on. Every request needs an admin decision.'
-        : 'Saved locally. Create the platform_settings table to share this setting.'
-    );
-  };
-
   const openDetails = (request) => {
     setSelectedRequest(request);
     setShowDetail(true);
@@ -494,7 +581,7 @@ export default function Verification() {
       <PageHeader
         eyebrow="Trust and safety"
         title="Verification"
-        subtitle="Approve individual providers, institutions and shops. Approved entities receive the blue tick next to their name across web and mobile."
+        subtitle="Review basic, provider, business and institution verification documents manually. Approved accounts receive a blue tick and a role badge next to their name across web and mobile."
         actions={
           <button type="button" onClick={loadData} disabled={loading} style={ghostButton}>
             <FiRefreshCw size={14} /> {loading ? 'Refreshing...' : 'Refresh'}
@@ -521,57 +608,30 @@ export default function Verification() {
           <div style={styles.modeCopy}>
             <div style={styles.modeTitle}>
               <FiShield size={16} color={colors.primary} />
-              Approval mode
+              Manual verification only
             </div>
             <div style={styles.modeText}>
-              Manual approval requires an admin decision for every request. Automatic mode keeps
-              the setting ready for third-party identity checks and exposes a one-click approval
-              pass for the current queue.
+              Every request is reviewed by an admin before a blue tick is issued. Identity documents
+              are kept private and reviewed against the selected tier. There is no automatic
+              approval path.
             </div>
           </div>
-          <div style={styles.modeActions}>
-            <div style={styles.segmented}>
-              <button
-                type="button"
-                onClick={() => handleModeChange('manual')}
-                style={{
-                  ...styles.segmentButton,
-                  ...(approvalMode === 'manual' ? styles.segmentButtonActive : null),
-                }}
-              >
-                Manual
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeChange('automatic')}
-                style={{
-                  ...styles.segmentButton,
-                  ...(approvalMode === 'automatic' ? styles.segmentButtonActive : null),
-                }}
-              >
-                Automatic
-              </button>
+          <span style={badgeStyle('success')}>Manual review enforced</span>
+        </div>
+        <div style={styles.tierGrid}>
+          {Object.entries(VERIFICATION_LEVELS).map(([key, level]) => (
+            <div key={key} style={styles.tierCard}>
+              <span style={badgeStyle(level.tone)}>{level.short}</span>
+              <div style={styles.tierTitle}>{level.label}</div>
+              <div style={styles.tierText}>{level.description}</div>
             </div>
-            {approvalMode === 'automatic' && (
-              <button
-                type="button"
-                onClick={() => setAutoConfirm(true)}
-                disabled={processing || !stats.pending}
-                style={{
-                  ...primaryButton,
-                  opacity: processing || !stats.pending ? 0.55 : 1,
-                }}
-              >
-                <FiZap size={14} /> Run auto-approval
-              </button>
-            )}
-          </div>
+          ))}
         </div>
         <div style={{ marginTop: 12 }}>
-          <Notice tone={approvalMode === 'automatic' ? 'warning' : 'primary'}>
-            {approvalMode === 'automatic'
-              ? 'Automatic mode is enabled. A third-party verification provider can call the same approval flow when its checks pass; until then, use Run auto-approval for the pending queue.'
-              : 'Manual mode is enabled. Document checks will move to a third-party verification provider; this page controls entity status and the blue tick.'}
+          <Notice tone="primary">
+            Approve only after checking the uploaded documents. Approving marks the request and its
+            documents as verified, sets the entity as verified and issues the blue tick to the owner.
+            Rejecting records the reason and clears the tick when no other approval exists.
           </Notice>
         </div>
       </section>
@@ -609,10 +669,15 @@ export default function Verification() {
 
       <div style={styles.typeTabs}>
         {[
-          { key: 'all', label: 'All types', count: stats.total },
-          { key: 'shop', label: 'Shops', count: typeCounts.shop },
-          { key: 'provider', label: 'Individual providers', count: typeCounts.provider },
-          { key: 'institution', label: 'Institutions', count: typeCounts.institution },
+          { key: 'all', label: 'All levels', count: stats.total },
+          { key: 'basic', label: 'Basic', count: levelCounts.basic },
+          {
+            key: 'individual_service_provider',
+            label: 'Providers',
+            count: levelCounts.individual_service_provider,
+          },
+          { key: 'business', label: 'Businesses', count: levelCounts.business },
+          { key: 'institution', label: 'Institutions', count: levelCounts.institution },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -662,9 +727,7 @@ export default function Verification() {
       </Toolbar>
 
       {loading ? (
-        <div style={{ ...card, padding: 48, textAlign: 'center', color: colors.textMuted }}>
-          Loading verification requests...
-        </div>
+        <SkeletonTable rows={7} columns={7} />
       ) : !paged.length ? (
         <div style={card}>
           <EmptyState
@@ -684,7 +747,8 @@ export default function Verification() {
               <tr>
                 <Th>Entity</Th>
                 <Th>Owner</Th>
-                <Th>Type</Th>
+                <Th>Level</Th>
+                <Th>Documents</Th>
                 <Th>Submitted</Th>
                 <Th>Status</Th>
                 <Th style={{ textAlign: 'right' }}>Actions</Th>
@@ -692,8 +756,6 @@ export default function Verification() {
             </thead>
             <tbody>
               {paged.map((request) => {
-                const typeConfig = ENTITY_TYPES[request.entityType] || ENTITY_TYPES.shop;
-                const TypeIcon = typeConfig.icon;
                 return (
                   <tr key={request.id}>
                     <Td>
@@ -732,9 +794,12 @@ export default function Verification() {
                       </div>
                     </Td>
                     <Td>
-                      <span style={badgeStyle(typeConfig.tone)}>
-                        <TypeIcon size={10} /> {typeConfig.short}
-                      </span>
+                      <LevelBadge level={request.level} />
+                    </Td>
+                    <Td>
+                      <div style={styles.dateSub}>
+                        {request.documents.length} document{request.documents.length === 1 ? '' : 's'}
+                      </div>
                     </Td>
                     <Td>
                       <div style={styles.dateCell}>{timeAgo(request.submitted_at)}</div>
@@ -880,9 +945,12 @@ export default function Verification() {
                 </div>
                 <div style={styles.detailMetaRow}>
                   <StatusBadge status={selectedRequest.status} />
-                  <span style={badgeStyle(ENTITY_TYPES[selectedRequest.entityType]?.tone)}>
-                    {ENTITY_TYPES[selectedRequest.entityType]?.label}
-                  </span>
+                  {selectedRequest.level !== 'basic' && (
+                    <span style={badgeStyle(ENTITY_TYPES[selectedRequest.entityType]?.tone)}>
+                      {ENTITY_TYPES[selectedRequest.entityType]?.label}
+                    </span>
+                  )}
+                  <LevelBadge level={selectedRequest.level} />
                   {selectedRequest.location && (
                     <span style={styles.detailLocation}>
                       <FiMapPin size={11} /> {selectedRequest.location}
@@ -963,6 +1031,10 @@ export default function Verification() {
             <div style={styles.detailCard}>
               <div style={styles.detailCardTitle}>Request details</div>
               <div style={styles.kv}>
+                <span>Verification level</span>
+                <strong>{selectedRequest.levelConfig?.label || '-'}</strong>
+              </div>
+              <div style={styles.kv}>
                 <span>Verification type</span>
                 <strong>{selectedRequest.verification_type || '-'}</strong>
               </div>
@@ -980,6 +1052,48 @@ export default function Verification() {
               </div>
             </div>
 
+            <div style={styles.detailCard}>
+              <div style={styles.detailCardTitle}>
+                Verification documents ({selectedRequest.documents.length})
+              </div>
+              {selectedRequest.documents.length ? (
+                <div style={styles.documentList}>
+                  {selectedRequest.documents.map((document) => (
+                    <div key={document.id} style={styles.documentRow}>
+                      <div style={styles.documentIcon}>
+                        <FiFileText size={13} />
+                      </div>
+                      <div style={styles.documentInfo}>
+                        <div style={styles.documentName}>
+                          {document.document_type || document.file_name || 'Document'}
+                        </div>
+                        <div style={styles.documentMeta}>
+                          {document.status || 'pending'} · {formatDate(document.uploaded_at || document.created_at)}
+                        </div>
+                      </div>
+                      {document.file_url ? (
+                        <a
+                          href={document.file_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={styles.documentLink}
+                        >
+                          Open
+                        </a>
+                      ) : (
+                        <span style={styles.muted}>No file</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={styles.muted}>
+                  No documents are attached to this request. Ask the applicant to upload the
+                  required tier documents before approving.
+                </div>
+              )}
+            </div>
+
             {selectedRequest.notes && (
               <div style={styles.notesCard}>
                 <div style={styles.notesTitle}>Reviewer notes</div>
@@ -988,8 +1102,9 @@ export default function Verification() {
             )}
 
             <Notice tone="primary">
-              Document collection and third-party identity checks are not part of this page yet.
-              This workflow controls entity verification, owner blue ticks and approval mode.
+              Manual review only. Approving marks the request and attached documents as verified,
+              updates the entity and issues the blue tick. Raw identity files stay in the private
+              verification bucket and are not exposed publicly.
             </Notice>
           </div>
         </Modal>
@@ -1048,19 +1163,6 @@ export default function Verification() {
         </Modal>
       )}
 
-      {autoConfirm && (
-        <ConfirmDialog
-          title="Approve all pending requests?"
-          description={`This will approve ${stats.pending} pending verification request${
-            stats.pending === 1 ? '' : 's'
-          }, mark each entity verified and issue blue ticks to the linked owners.`}
-          confirmLabel="Approve pending"
-          tone="primary"
-          loading={processing}
-          onConfirm={handleAutoApprove}
-          onClose={() => setAutoConfirm(false)}
-        />
-      )}
     </div>
   );
 }
@@ -1088,6 +1190,30 @@ const styles = {
     fontSize: 11,
     color: colors.textMuted,
     lineHeight: 1.6,
+  },
+  tierGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+    gap: 10,
+    marginTop: 14,
+  },
+  tierCard: {
+    padding: 12,
+    borderRadius: radii.md,
+    background: colors.surfaceAlt,
+    border: `1px solid ${colors.border}`,
+  },
+  tierTitle: {
+    marginTop: 8,
+    fontSize: 11.5,
+    fontWeight: 700,
+    color: colors.text,
+  },
+  tierText: {
+    marginTop: 4,
+    fontSize: 10,
+    color: colors.textDim,
+    lineHeight: 1.5,
   },
   modeActions: {
     display: 'flex',
@@ -1369,6 +1495,54 @@ const styles = {
     borderBottom: `1px solid ${colors.border}`,
     fontSize: 10.5,
     color: colors.textMuted,
+  },
+  documentList: {
+    display: 'grid',
+    gap: 7,
+  },
+  documentRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    padding: '8px 9px',
+    borderRadius: 9,
+    background: colors.bgSoft,
+    border: `1px solid ${colors.border}`,
+  },
+  documentIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    display: 'grid',
+    placeItems: 'center',
+    background: colors.primarySoft,
+    color: colors.primary,
+    flexShrink: 0,
+  },
+  documentInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  documentName: {
+    fontSize: 10.5,
+    fontWeight: 700,
+    color: colors.text,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  documentMeta: {
+    marginTop: 2,
+    fontSize: 9.5,
+    color: colors.textDim,
+    textTransform: 'capitalize',
+  },
+  documentLink: {
+    fontSize: 10,
+    fontWeight: 700,
+    color: colors.primary,
+    textDecoration: 'none',
+    flexShrink: 0,
   },
   inlineStrong: {
     display: 'inline-flex',

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FiCheck,
+  FiDollarSign,
   FiEdit2,
   FiLock,
   FiRefreshCw,
@@ -45,6 +47,7 @@ import {
   Notice,
   PageHeader,
   SearchInput,
+  SkeletonTable,
   StatCard,
   TableShell,
   Td,
@@ -80,6 +83,7 @@ function permissionGroups() {
 }
 
 export default function Staff() {
+  const navigate = useNavigate();
   const { user, refreshProfile } = useAuth();
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -100,7 +104,7 @@ export default function Staff() {
     setLoading(true);
     try {
       const { data, error } = await db('users')
-        .select('id,full_name,email,phone,role,avatar_url,created_at,kyc_verified,wallet_balance')
+        .select('id,full_name,email,phone_number,role,avatar_url,created_at,kyc_verified,wallet_balance')
         .order('created_at', { ascending: false })
         .limit(2000);
       if (error) throw new Error(error.message);
@@ -150,7 +154,7 @@ export default function Staff() {
       .filter((member) => !staffIds.has(member.id))
       .filter((member) => {
         if (!query) return true;
-        return [member.full_name, member.email, member.phone]
+        return [member.full_name, member.email, member.phone_number]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
@@ -391,9 +395,7 @@ export default function Staff() {
           </Toolbar>
 
           {loading ? (
-            <div style={{ ...cardStyle, padding: 40, textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>
-              Loading staff…
-            </div>
+            <SkeletonTable rows={6} columns={5} />
           ) : filteredStaff.length === 0 ? (
             <div style={cardStyle}>
               <EmptyState
@@ -456,20 +458,36 @@ export default function Staff() {
                           <span style={{ fontSize: 10.5, color: colors.textMuted }}>{timeAgo(member.created_at)}</span>
                         </Td>
                         <Td style={{ textAlign: 'right' }}>
-                          {superAdmin ? (
-                            <span style={badgeStyle('danger')}>
-                              <FiLock size={9} /> Reserved
-                            </span>
-                          ) : (
-                            <div style={{ display: 'inline-flex', gap: 5 }}>
-                              <button type="button" onClick={() => openEdit(member)} style={iconButtonStyle} title="Edit access">
-                                <FiEdit2 size={13} />
-                              </button>
-                              <button type="button" onClick={() => setRemoveTarget(member)} style={{ ...iconButtonStyle, color: colors.danger, borderColor: 'rgba(231,76,60,0.25)', background: colors.dangerSoft }} title="Remove staff">
-                                <FiTrash2 size={13} />
-                              </button>
-                            </div>
-                          )}
+                          <div style={{ display: 'inline-flex', gap: 5 }}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(
+                                  `/operations/staff-payments?staff=${encodeURIComponent(
+                                    member.full_name || member.email || ''
+                                  )}`
+                                )
+                              }
+                              style={iconButtonStyle}
+                              title="Staff payments"
+                            >
+                              <FiDollarSign size={13} />
+                            </button>
+                            {superAdmin ? (
+                              <span style={badgeStyle('danger')}>
+                                <FiLock size={9} /> Reserved
+                              </span>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => openEdit(member)} style={iconButtonStyle} title="Edit access">
+                                  <FiEdit2 size={13} />
+                                </button>
+                                <button type="button" onClick={() => setRemoveTarget(member)} style={{ ...iconButtonStyle, color: colors.danger, borderColor: 'rgba(231,76,60,0.25)', background: colors.dangerSoft }} title="Remove staff">
+                                  <FiTrash2 size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </Td>
                       </tr>
                     );
@@ -663,7 +681,7 @@ export default function Staff() {
                             {member.full_name || member.email}
                           </span>
                           <span style={{ display: 'block', fontSize: 9.5, color: colors.textMuted }}>
-                            {member.email || member.phone || 'No contact'} · {roleLabel(member.role)}
+                            {member.email || member.phone_number || 'No contact'} · {roleLabel(member.role)}
                           </span>
                         </span>
                         {active ? <FiCheck size={14} color={colors.primary} /> : null}

@@ -19,12 +19,10 @@ import {
   FiZap,
 } from 'react-icons/fi';
 import { db } from '../lib/db';
-import { useAuth } from '../context/AuthContext';
 import {
   DEFAULT_RECOMMENDATION_WEIGHTS,
   RECOMMENDATION_WEIGHT_META,
   getRecommendationWeights,
-  getVerificationApprovalMode,
   normalizeRecommendationWeights,
   saveRecommendationWeights,
 } from '../lib/platformSettings';
@@ -44,6 +42,10 @@ import {
   Notice,
   PageHeader,
   SearchInput,
+  Skeleton,
+  SkeletonCards,
+  SkeletonChart,
+  SkeletonTable,
   StatCard,
   TableShell,
   Td,
@@ -111,7 +113,6 @@ function itemName(item) {
 }
 
 export default function OpportunityEngine() {
-  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -128,7 +129,6 @@ export default function OpportunityEngine() {
     transactions: 0,
   });
   const [weights, setWeights] = useState(DEFAULT_RECOMMENDATION_WEIGHTS);
-  const [verificationMode, setVerificationMode] = useState('manual');
   const [featureModalOpen, setFeatureModalOpen] = useState(false);
   const [featureForm, setFeatureForm] = useState({
     item_id: '',
@@ -154,7 +154,6 @@ export default function OpportunityEngine() {
         reviewCount,
         transactionCount,
         storedWeights,
-        storedMode,
       ] = await Promise.all([
         db('catalog')
           .select(
@@ -171,7 +170,6 @@ export default function OpportunityEngine() {
         db('reviews').select('*', { count: 'exact', head: true }),
         db('transactions').select('*', { count: 'exact', head: true }),
         getRecommendationWeights(),
-        getVerificationApprovalMode(),
       ]);
 
       setCatalog(Array.isArray(catalogResult.data) ? catalogResult.data : []);
@@ -186,7 +184,6 @@ export default function OpportunityEngine() {
         transactions: transactionCount.count || 0,
       });
       setWeights(storedWeights);
-      setVerificationMode(storedMode);
     } catch (error) {
       setNotice({ tone: 'danger', message: error.message || 'Could not load engine data.' });
     } finally {
@@ -376,7 +373,6 @@ export default function OpportunityEngine() {
         custom_label: featureForm.custom_label.trim() || 'Featured',
         badge_style: featureForm.badge_style || 'default',
         end_date: featureForm.end_date || null,
-        created_by: user?.id || null,
       };
       const existing = featuredRows.find((row) => row.item_id === featureForm.item_id);
       const result = existing
@@ -404,7 +400,6 @@ export default function OpportunityEngine() {
         custom_label: 'Featured',
         badge_style: 'default',
         end_date: null,
-        created_by: user?.id || null,
       });
       if (result.error) throw new Error(result.error.message);
       await db('catalog').update({ is_featured: true }).eq('id', item.id);
@@ -594,9 +589,7 @@ export default function OpportunityEngine() {
           <div style={styles.policyPills}>
             <span style={badgeStyle('success')}>Admin approved only</span>
             <span style={badgeStyle('primary')}>Featured-first ranking</span>
-            <span style={badgeStyle(verificationMode === 'automatic' ? 'warning' : 'neutral')}>
-              Verification: {verificationMode}
-            </span>
+            <span style={badgeStyle('neutral')}>Verification: manual only</span>
           </div>
         </section>
 
@@ -948,6 +941,45 @@ export default function OpportunityEngine() {
       </section>
     </>
   );
+
+  if (loading && catalog.length === 0 && interactions.length === 0) {
+    return (
+      <div>
+        <Skeleton width={120} height={10} />
+        <Skeleton width={250} height={28} radius={10} style={{ marginTop: 12 }} />
+        <Skeleton width="58%" height={11} style={{ marginTop: 12 }} />
+        <div style={{ ...styles.tabBar, marginTop: 20 }}>
+          {[110, 170, 140].map((width, index) => (
+            <Skeleton key={index} width={width} height={34} radius={10} />
+          ))}
+        </div>
+        <div style={{ marginTop: 18 }}>
+          <SkeletonCards count={4} />
+        </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: 16,
+            marginTop: 18,
+          }}
+        >
+          {[0, 1].map((panel) => (
+            <section key={panel} style={{ ...card, padding: 18 }}>
+              <Skeleton width={90} height={9} />
+              <Skeleton width={180} height={16} style={{ marginTop: 10 }} />
+              <div style={{ marginTop: 18 }}>
+                <SkeletonChart height={210} />
+              </div>
+            </section>
+          ))}
+        </div>
+        <div style={{ marginTop: 18 }}>
+          <SkeletonTable rows={6} columns={6} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

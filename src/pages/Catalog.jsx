@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { SkeletonTable } from '../components/ui';
+import { compressImageFile } from '../lib/imageCompression';
 
 export default function Catalog() {
   const [products, setProducts] = useState([]);
@@ -105,15 +107,17 @@ export default function Catalog() {
     setUploading(true);
     
     try {
-      const fileExt = file.name.split('.').pop();
+      const optimized = await compressImageFile(file);
+      const fileExt = optimized.name.split('.').pop() || 'webp';
       const folder = tab === 'products' ? 'products' : 'services';
       const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`;
       const filePath = `${fileName}`;
 
       const { error } = await supabase.storage
         .from('catalog-images')
-        .upload(filePath, file, {
-          cacheControl: '3600',
+        .upload(filePath, optimized, {
+          cacheControl: '31536000',
+          contentType: optimized.type,
           upsert: false,
         });
 
@@ -301,7 +305,7 @@ export default function Catalog() {
           <span style={{ fontSize: 12, color: '#8E99B3', marginLeft: 'auto' }}>{filtered.length} items</span>
         </div>
 
-        {loading ? <div style={{ textAlign: 'center', padding: 40, color: '#888' }}>Loading...</div> : (
+        {loading ? <SkeletonTable rows={6} columns={6} /> : (
           <div style={cardStyle}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>

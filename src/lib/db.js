@@ -1,5 +1,34 @@
 import { supabase } from './supabase';
 
+const SELECT_CACHE_TTL_MS = 25_000;
+const SELECT_CACHE_MAX_ENTRIES = 80;
+const selectCache = new Map();
+
+function selectCacheKey(builder) {
+  return `${builder.table}|${JSON.stringify({
+    columns: builder.columns,
+    filters: builder.filters,
+    orExpressions: builder.orExpressions,
+    orders: builder.orders,
+    limit: builder.limitValue,
+    offset: builder.offsetValue,
+    count: builder.count,
+    cardinality: builder.cardinality,
+  })}`;
+}
+
+function pruneSelectCache() {
+  const now = Date.now();
+  for (const [key, entry] of Array.from(selectCache.entries())) {
+    if (entry.expiresAt <= now) selectCache.delete(key);
+  }
+  while (selectCache.size > SELECT_CACHE_MAX_ENTRIES) {
+    const oldest = selectCache.keys().next().value;
+    if (oldest === undefined) break;
+    selectCache.delete(oldest);
+  }
+}
+
 const LOCAL_API_URL = (
   import.meta.env.VITE_LOCAL_API_URL || 'http://localhost:4000/api/v1'
 ).replace(/\/+$/, '');
@@ -29,6 +58,7 @@ export function setRuntimeMode(mode) {
   const next = mode === 'development' ? 'development' : 'production';
   runtimeMode = next;
   allowSupabaseFallback = false;
+  selectCache.clear();
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(MODE_KEY, next);
   }
@@ -398,18 +428,43 @@ class AdminQuery {
   }
 
   async execute() {
+    const cacheable =
+      this.operation === 'select' && !this.head && this.columns !== '*';
+    const cacheKey = cacheable ? selectCacheKey(this) : null;
+
+    if (cacheKey) {
+      const cached = selectCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) return cached.result;
+      if (cached) selectCache.delete(cacheKey);
+    }
+
     try {
+      let result;
       if (isLocalMode()) {
         try {
-          return await runLocal(this);
+          result = await runLocal(this);
         } catch (error) {
           if (error.fallback && this.operation === 'select') {
-            return await runSupabase(this);
+            result = await runSupabase(this);
+          } else {
+            throw error;
           }
-          throw error;
         }
+      } else {
+        result = await runSupabase(this);
       }
-      return await runSupabase(this);
+
+      if (this.operation !== 'select') {
+        selectCache.clear();
+      } else if (cacheKey && result && !result.error) {
+        selectCache.set(cacheKey, {
+          expiresAt: Date.now() + SELECT_CACHE_TTL_MS,
+          result,
+        });
+        pruneSelectCache();
+      }
+
+      return result;
     } catch (error) {
       return {
         data: null,

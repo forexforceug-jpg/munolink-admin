@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FiActivity,
   FiBriefcase,
@@ -44,6 +45,7 @@ import {
   Notice,
   PageHeader,
   SearchInput,
+  SkeletonTable,
   StatCard,
   TableShell,
   Td,
@@ -143,6 +145,7 @@ function reviewCountOf(item, reviews) {
 }
 
 export default function Businesses() {
+  const navigate = useNavigate();
   const { formatMoney, dataSourceLabel } = useAppSettings();
   const [tab, setTab] = useState('providers');
   const [providers, setProviders] = useState([]);
@@ -640,9 +643,7 @@ export default function Businesses() {
       </Toolbar>
 
       {loading ? (
-        <div style={{ ...cardStyle, padding: 40, textAlign: 'center', color: colors.textMuted, fontSize: 12 }}>
-          Loading businesses…
-        </div>
+        <SkeletonTable rows={7} columns={tab === 'shops' ? 7 : 6} />
       ) : paged.length === 0 ? (
         <div style={cardStyle}>
           <EmptyState
@@ -757,6 +758,17 @@ export default function Businesses() {
           width={640}
           footer={
             <>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = selected.id;
+                  setSelected(null);
+                  navigate(`/reviews?business=${encodeURIComponent(targetId)}`);
+                }}
+                style={ghostButton}
+              >
+                <FiStar size={14} /> View reviews
+              </button>
               <button type="button" onClick={() => setDeleteTarget(selected)} style={dangerButton}>
                 <FiTrash2 size={14} /> Delete
               </button>

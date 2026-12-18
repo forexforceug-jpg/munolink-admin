@@ -40,6 +40,7 @@ import {
   radii,
   timeAgo,
 } from '../lib/theme';
+import { SkeletonTable } from '../components/ui';
 
 const PAGE_SIZE = 12;
 const TABS = [
@@ -657,8 +658,8 @@ export default function Users() {
             <tbody>
               {state.loading ? (
                 <tr>
-                  <td colSpan={10} style={{ padding: 40, textAlign: 'center', color: colors.textDim, fontSize: 12 }}>
-                    Loading members…
+                  <td colSpan={10} style={{ padding: 0, border: 'none' }}>
+                    <SkeletonTable rows={6} columns={10} />
                   </td>
                 </tr>
               ) : paged.length ? (

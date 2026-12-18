@@ -22,8 +22,6 @@ export const RECOMMENDATION_WEIGHT_META = [
   { key: 'featured', label: 'Admin featured', hint: 'Boost posts explicitly approved by an admin.' },
 ];
 
-export const DEFAULT_VERIFICATION_APPROVAL_MODE = 'manual';
-
 function readCache(key) {
   if (typeof window === 'undefined') return undefined;
   const raw = window.localStorage.getItem(`${CACHE_PREFIX}${key}`);
@@ -107,20 +105,5 @@ export async function saveRecommendationWeights(weights) {
   return setPlatformSetting(
     'recommendation_weights',
     normalizeRecommendationWeights(weights)
-  );
-}
-
-export async function getVerificationApprovalMode() {
-  const value = await getPlatformSetting(
-    'verification_approval_mode',
-    DEFAULT_VERIFICATION_APPROVAL_MODE
-  );
-  return value === 'automatic' ? 'automatic' : 'manual';
-}
-
-export async function saveVerificationApprovalMode(mode) {
-  return setPlatformSetting(
-    'verification_approval_mode',
-    mode === 'automatic' ? 'automatic' : 'manual'
   );
 }

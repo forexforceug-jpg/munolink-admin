@@ -45,6 +45,7 @@ import {
   radii,
   timeAgo,
 } from '../lib/theme';
+import { SkeletonCards, SkeletonChart } from '../components/ui';
 
 const ENGAGEMENT_COLORS = [colors.primary, colors.success, colors.purple, colors.warning, colors.pink];
 
@@ -532,28 +533,34 @@ export default function Dashboard() {
         </div>
       ) : null}
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: 14,
-          marginBottom: 18,
-        }}
-      >
-        <StatCard icon={FiUsers} label="Members" value={formatNumber(state.users.length)} detail={`${newUsers} joined this week`} tone="primary" />
-        <StatCard icon={FiPackage} label="Content posts" value={formatNumber(state.catalog.length)} detail={`${activePosts} active`} tone="success" />
-        <StatCard icon={FiShoppingBag} label="Services" value={formatNumber(state.services.length)} detail={`${state.shops.length} shops`} tone="teal" />
-        <StatCard icon={FiHeart} label="Engagement" value={formatNumber(totalEngagement)} detail={`${state.comments.length} comments · ${state.follows.length} follows`} tone="pink" />
-        <StatCard icon={FiCheckCircle} label="Verified members" value={formatNumber(verified)} detail={`${state.users.length ? Math.round((verified / state.users.length) * 100) : 0}% of members`} tone="purple" />
-        <StatCard icon={FiCreditCard} label="Wallet balance" value={formatMoney(walletTotal)} detail={`${formatMoney(savingsTotal)} lifetime savings`} tone="warning" />
-        <StatCard icon={FiActivity} label="Transactions" value={formatNumber(state.transactions.length)} detail={`${completedTransactions} completed · ${formatMoney(transactionVolume)}`} tone="primary" />
-        <StatCard icon={FiStar} label="Featured live" value={formatNumber(activeFeatured.length)} detail={activeFeatured.length ? 'Curated by admins' : 'Using trending fallback'} tone="teal" />
-      </div>
+      {state.loading ? (
+        <div style={{ marginBottom: 18 }}>
+          <SkeletonCards count={8} />
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gap: 14,
+            marginBottom: 18,
+          }}
+        >
+          <StatCard icon={FiUsers} label="Members" value={formatNumber(state.users.length)} detail={`${newUsers} joined this week`} tone="primary" />
+          <StatCard icon={FiPackage} label="Content posts" value={formatNumber(state.catalog.length)} detail={`${activePosts} active`} tone="success" />
+          <StatCard icon={FiShoppingBag} label="Services" value={formatNumber(state.services.length)} detail={`${state.shops.length} shops`} tone="teal" />
+          <StatCard icon={FiHeart} label="Engagement" value={formatNumber(totalEngagement)} detail={`${state.comments.length} comments · ${state.follows.length} follows`} tone="pink" />
+          <StatCard icon={FiCheckCircle} label="Verified members" value={formatNumber(verified)} detail={`${state.users.length ? Math.round((verified / state.users.length) * 100) : 0}% of members`} tone="purple" />
+          <StatCard icon={FiCreditCard} label="Wallet balance" value={formatMoney(walletTotal)} detail={`${formatMoney(savingsTotal)} lifetime savings`} tone="warning" />
+          <StatCard icon={FiActivity} label="Transactions" value={formatNumber(state.transactions.length)} detail={`${completedTransactions} completed · ${formatMoney(transactionVolume)}`} tone="primary" />
+          <StatCard icon={FiStar} label="Featured live" value={formatNumber(activeFeatured.length)} detail={activeFeatured.length ? 'Curated by admins' : 'Using trending fallback'} tone="teal" />
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(280px, 0.9fr)', gap: 16, marginBottom: 16 }}>
         <SectionCard title="Content growth" subtitle="New posts and members over the last 14 days">
           {state.loading ? (
-            <EmptyState label="Loading growth…" />
+            <SkeletonChart height={250} />
           ) : (
             <div style={{ height: 250 }}>
               <ResponsiveContainer width="100%" height="100%">

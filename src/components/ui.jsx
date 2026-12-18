@@ -536,3 +536,139 @@ export function Td({ children, style }) {
     </td>
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * Loading skeletons — replace spinners and "Loading…" text so every
+ * surface keeps its final layout while data is being fetched.
+ * ------------------------------------------------------------------ */
+
+export function Skeleton({ width = '100%', height = 12, radius = 6, style }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="skeleton"
+      style={{ display: 'block', width, height, borderRadius: radius, ...style }}
+    />
+  );
+}
+
+export function SkeletonText({ lines = 3, width = '100%', height = 10, gap = 8 }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap }}>
+      {Array.from({ length: lines }).map((_, index) => (
+        <Skeleton
+          key={index}
+          width={index === lines - 1 ? '62%' : width}
+          height={height}
+          radius={height / 2}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonTable({ rows = 7, columns = 5 }) {
+  return (
+    <div style={{ ...card, overflow: 'hidden' }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `1.6fr repeat(${Math.max(columns - 1, 1)}, 1fr)`,
+          gap: 14,
+          padding: '12px 16px',
+          background: colors.bgSoft,
+          borderBottom: `1px solid ${colors.border}`,
+        }}
+      >
+        {Array.from({ length: columns }).map((_, index) => (
+          <Skeleton key={index} width={index === 0 ? '55%' : '70%'} height={9} />
+        ))}
+      </div>
+      {Array.from({ length: rows }).map((_, row) => (
+        <div
+          key={row}
+          style={{
+            display: 'grid',
+            gridTemplateColumns: `1.6fr repeat(${Math.max(columns - 1, 1)}, 1fr)`,
+            gap: 14,
+            padding: '13px 16px',
+            borderBottom: `1px solid ${colors.border}`,
+            alignItems: 'center',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Skeleton width={34} height={34} radius={10} style={{ flexShrink: 0 }} />
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <Skeleton width="78%" height={11} />
+              <Skeleton width="52%" height={9} />
+            </div>
+          </div>
+          {Array.from({ length: Math.max(columns - 1, 1) }).map((_, cell) => (
+            <Skeleton key={cell} width={cell === columns - 2 ? '46%' : '64%'} height={10} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonCards({ count = 8, height = 92, columns = 'repeat(auto-fit, minmax(200px, 1fr))' }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 14 }}>
+      {Array.from({ length: count }).map((_, index) => (
+        <div key={index} style={{ ...card, padding: 16, height }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Skeleton width="42%" height={9} />
+            <Skeleton width={30} height={30} radius={9} />
+          </div>
+          <Skeleton width="58%" height={20} radius={8} style={{ marginTop: 12 }} />
+          <Skeleton width="72%" height={9} style={{ marginTop: 10 }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SkeletonChart({ height = 250 }) {
+  return (
+    <div
+      style={{
+        height,
+        display: 'flex',
+        alignItems: 'flex-end',
+        gap: 10,
+        padding: '18px 8px 8px',
+      }}
+    >
+      {[42, 68, 54, 84, 60, 92, 48, 74, 66, 88, 58, 78, 50, 70].map((bar, index) => (
+        <Skeleton
+          key={index}
+          width="100%"
+          height={`${bar}%`}
+          radius={6}
+          style={{ alignSelf: 'flex-end' }}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function PageSkeleton({ variant = 'table', rows = 7, columns = 5 }) {
+  if (variant === 'cards') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <SkeletonCards count={8} />
+        <SkeletonTable rows={5} columns={4} />
+      </div>
+    );
+  }
+  if (variant === 'chart') {
+    return (
+      <div style={{ ...card, padding: 16 }}>
+        <Skeleton width="38%" height={12} />
+        <SkeletonChart />
+      </div>
+    );
+  }
+  return <SkeletonTable rows={rows} columns={columns} />;
+}
